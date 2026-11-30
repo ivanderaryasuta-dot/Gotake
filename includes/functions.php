@@ -535,28 +535,95 @@ function missing_photo_sides(PDO $pdo, int $loan_id, string $phase, ?array $only
 }
 
 /**
- * render_photo_compare()  —  table "pick-up photo | return photo" for each item.
- * Used by the admin loan detail page and the student loan detail page.
- *   $items  = rows with item_id, name, code, qty, condition_before, condition_after
- *   $photos = $photos[item_id][phase][side] = file path
+ * render_photo_compare()  —  R7 Redesign: Item Switcher Tabs + 2x2 Side-by-Side
+ * 4-Angle Photo Evidence Comparator (Pick-up vs Return).
+ * Used by both admin_loan_detail.php and student_loan_detail.php.
  */
 function render_photo_compare(array $items, array $photos): string
 {
-    $html = '';
-    foreach ($items as $it) {
-        $id    = $it['item_id'];
-        $html .= '<div class="panel"><h3>' . e($it['name']) . ' <span class="muted" style="font-weight:500;">(' . e($it['code']) . ') x' . (int)$it['qty'] . '</span></h3>';
-        $html .= '<div class="table-wrapper"><table style="min-width:420px;"><thead><tr><th>Side</th><th>At pick-up</th><th>At return</th></tr></thead><tbody>';
+    if (empty($items)) return '';
+
+    $uid  = 'pc_' . mt_rand(1000, 9999);
+    $html = '<div class="ui-photo-compare" id="' . $uid . '">';
+
+    // Item Switcher Tabs (clean tabs instead of stacking endless vertical tables)
+    if (count($items) > 1) {
+        $html .= '<div class="ui-photo-tabs" role="tablist">';
+        foreach ($items as $idx => $it) {
+            $id = (int)$it['item_id'];
+            $pick_cnt = count($photos[$id]['pickup'] ?? []);
+            $ret_cnt  = count($photos[$id]['return'] ?? []);
+            $active   = $idx === 0 ? ' active' : '';
+            $html .= '<button type="button" class="ui-photo-tab' . $active . '" data-pc-tab="' . $uid . '" data-pc-idx="' . $idx . '">'
+                   . ui_icon('camera', 15) . ' ' . e($it['name']) . ' (' . e($it['code']) . ')'
+                   . ' · ' . $pick_cnt . ' Pick-up' . ($ret_cnt > 0 ? ' / ' . $ret_cnt . ' Return' : '')
+                   . '</button>';
+        }
+        $html .= '</div>';
+    }
+
+    // Per-Item 2x2 Side-by-Side 4-Angle Grid
+    foreach ($items as $idx => $it) {
+        $id      = (int)$it['item_id'];
+        $display = ($idx === 0) ? '' : ' style="display:none;"';
+        $html   .= '<div class="ui-pc-panel" data-pc-panel="' . $uid . '" data-pc-idx="' . $idx . '"' . $display . '>';
+
+        if (count($items) === 1) {
+            $pick_cnt = count($photos[$id]['pickup'] ?? []);
+            $ret_cnt  = count($photos[$id]['return'] ?? []);
+            $html .= '<div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:14px;">'
+                   . '<strong style="font-size:0.96rem; color:#0F172A; display:inline-flex; align-items:center; gap:6px;">' . ui_icon('camera', 16) . ' ' . e($it['name']) . ' <span style="color:#64748B; font-weight:600;">(' . e($it['code']) . ') ×' . (int)$it['qty'] . '</span></strong>'
+                   . '<span class="ui-pill blue">' . $pick_cnt . ' Pick-up · ' . $ret_cnt . ' Return photo' . ($ret_cnt === 1 ? '' : 's') . '</span>'
+                   . '</div>';
+        }
+
+        $html .= '<div class="ui-angle-grid">';
+        $shown_any = false;
         foreach (PHOTO_SIDES as $side => $label) {
             $pick = $photos[$id]['pickup'][$side] ?? null;
             $ret  = $photos[$id]['return'][$side] ?? null;
-            if (!$pick && !$ret) continue;       // skip sides nobody photographed
-                    $html .= '<tr><td>' . e($label) . '</td><td class="photo-cell">' . photo_box($pick, $label . ' at pick-up', 'item-' . $id) . '</td>'
-                   . '<td class="photo-cell">' . photo_box($ret, $label . ' at return', 'item-' . $id) . '</td></tr>';
+            if (!$pick && !$ret) continue;
+            $shown_any = true;
+            $group = 'item-' . $id;
+
+            $pick_html = $pick
+                ? '<div class="ui-angle-box"><a href="' . e($pick) . '" target="_blank" class="lb" data-group="' . e($group) . '" data-label="' . e($it['name'] . ' — ' . $label . ' (At Pick-up)') . '"><img src="' . e($pick) . '" alt="' . e($label) . ' at pick-up"></a></div>'
+                : '<div class="ui-angle-box empty">' . ui_icon('camera', 22) . '<span>No pick-up photo</span></div>';
+
+            $ret_html = $ret
+                ? '<div class="ui-angle-box"><a href="' . e($ret) . '" target="_blank" class="lb" data-group="' . e($group) . '" data-label="' . e($it['name'] . ' — ' . $label . ' (At Return)') . '"><img src="' . e($ret) . '" alt="' . e($label) . ' at return"></a></div>'
+                : '<div class="ui-angle-box empty">' . ui_icon('camera', 22) . '<span>No return photo</span></div>';
+
+            $zoom_href = $pick ?: $ret;
+            $html .= '<div class="ui-angle-card">'
+                   . '<div class="ui-angle-hdr">'
+                   . '<strong>' . e($label) . ' Angle</strong>'
+                   . ($zoom_href ? '<a href="' . e($zoom_href) . '" class="lb" data-group="' . e($group) . '" data-label="' . e($it['name'] . ' — ' . $label) . '" style="font-size:0.76rem; font-weight:700; color:#1E6FD9; text-decoration:none; display:inline-flex; align-items:center; gap:4px;">' . ui_icon('search', 14) . ' Zoom Compare</a>' : '')
+                   . '</div>'
+                   . '<div class="ui-angle-pair">'
+                   . '<div><div class="ui-angle-slot-lbl ' . ($pick ? 'ok' : 'missing') . '">At Pick-up ' . ($pick ? ui_icon('check', 12) : '') . '</div>' . $pick_html . '</div>'
+                   . '<div><div class="ui-angle-slot-lbl ' . ($ret ? 'ok' : 'missing') . '">At Return ' . ($ret ? ui_icon('check', 12) : '') . '</div>' . $ret_html . '</div>'
+                   . '</div>'
+                   . '</div>';
         }
-        $html .= '</tbody></table></div></div>';
+        if (!$shown_any) {
+            $html .= '<div class="ui-card" style="grid-column:1/-1; text-align:center; padding:28px; margin:0;"><p class="muted" style="margin:0;">No photos uploaded for this item yet.</p></div>';
+        }
+        $html .= '</div></div>';
     }
-    return $html;
+
+    if (count($items) > 1) {
+        $html .= '<script>(function(){var r=document.getElementById("' . $uid . '");if(!r)return;'
+               . 'var tabs=r.querySelectorAll("[data-pc-tab=\'' . $uid . '\']");'
+               . 'var panels=r.querySelectorAll("[data-pc-panel=\'' . $uid . '\']");'
+               . 'tabs.forEach(function(t){t.addEventListener("click",function(){'
+               . 'var idx=t.getAttribute("data-pc-idx");'
+               . 'tabs.forEach(function(b){b.classList.toggle("active",b===t);});'
+               . 'panels.forEach(function(p){p.style.display=(p.getAttribute("data-pc-idx")===idx)?"":"none";});'
+               . '});});})();</script>';
+    }
+
+    return $html . '</div>';
 }
 
 /**
@@ -647,6 +714,54 @@ function item_name_cell(int $item_id, string $name, string $extra = ''): string
 {
     return '<div class="item-cell">' . item_thumb_html($item_id, $name)
          . '<div class="item-cell-text"><strong>' . e($name) . '</strong>' . ($extra !== '' ? '<small>' . e($extra) . '</small>' : '') . '</div></div>';
+}
+
+/**
+ * ui_icon()  —  clean outline SVG icon (matches the sidebar icons in includes/header.php).
+ * Works offline and inherits text color via stroke="currentColor".
+ */
+function ui_icon(string $name, int $size = 16): string
+{
+    static $icons = [
+        'alert'       => '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+        'bell'        => '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>',
+        'box'         => '<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/>',
+        'building'    => '<path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 21v-4h6v4"/><line x1="9" y1="10" x2="9.01" y2="10"/><line x1="15" y1="10" x2="15.01" y2="10"/><line x1="9" y1="14" x2="9.01" y2="14"/><line x1="15" y1="14" x2="15.01" y2="14"/>',
+        'calendar'    => '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+        'camera'      => '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+        'chart-bar'   => '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
+        'check'       => '<polyline points="20 6 9 17 4 12"/>',
+        'check-circle'=> '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>',
+        'clipboard'   => '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/>',
+        'clock'       => '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+        'cloud-upload'=> '<polyline points="16 16 12 12 8 16"/><line x1="12" y1="12" x2="12" y2="21"/><path d="M20.39 18.39A5 5 0 0 0 18 9h-1.26A8 8 0 1 0 3 16.3"/>',
+        'dollar'      => '<circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><line x1="12" y1="6" x2="12" y2="8"/><line x1="12" y1="16" x2="12" y2="18"/>',
+        'download'    => '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+        'edit'        => '<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>',
+        'eye'         => '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>',
+        'file'        => '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
+        'graduation'  => '<path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c0 1.66 2.69 3 6 3s6-1.34 6-3v-5"/>',
+        'id-card'     => '<rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="12" r="2"/><line x1="14" y1="10" x2="18" y2="10"/><line x1="14" y1="14" x2="18" y2="14"/>',
+        'info'        => '<circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>',
+        'lightbulb'   => '<path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.74V17h8v-2.26A7 7 0 0 0 12 2z"/>',
+        'lock'        => '<rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+        'logout'      => '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>',
+        'mail'        => '<path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/>',
+        'palette'     => '<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/>',
+        'phone'       => '<rect x="5" y="2" width="14" height="20" rx="2" ry="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>',
+        'pin'         => '<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>',
+        'printer'     => '<polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>',
+        'search'      => '<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>',
+        'shield'      => '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+        'sparkles'    => '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/>',
+        'trash'       => '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
+        'trending-up' => '<polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/>',
+        'user'        => '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+        'x'           => '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+        'zap'         => '<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>',
+    ];
+    if (!isset($icons[$name])) return '';
+    return '<svg class="ui-ico" viewBox="0 0 24 24" width="' . $size . '" height="' . $size . '" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' . $icons[$name] . '</svg>';
 }
 
 // Permission-form helpers for high-clearance items (needs meta_read() above)

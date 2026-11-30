@@ -150,6 +150,10 @@ $popup_titles = [
     <!-- Shared helper functions (modals, fetch, table search) used by many pages -->
     <script src="assets/js/main.js"></script>
 
+    <?php if (!empty($_SESSION['clear_borrow_draft'])): unset($_SESSION['clear_borrow_draft']); ?>
+    <script>try { sessionStorage.removeItem('gotake_borrow_draft_<?= (int)($_SESSION['user_id'] ?? 0) ?>'); } catch (e) {}</script>
+    <?php endif; ?>
+
     <?php if ($popups): ?>
     <script>
     // "Got it": tell the server these notifications were seen, then close the pop-up.
