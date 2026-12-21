@@ -7,7 +7,9 @@
 
 ## Notion notes
 
-After importing, link the main project page here.
+- [[Notion/Indeks Notion|Indeks semua halaman Notion]]
+
+[Item Lending Website di Notion](https://app.notion.com/p/3ce61b197acf80748d2eee4da16ccaed). Buka [[Governance Log]] untuk keputusan dan riwayat pelaksanaan.
 
 
 ## GitHub
