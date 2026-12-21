@@ -1,0 +1,25 @@
+name: Project feedback
+description: Report a problem, suggest an improvement, or share feedback.
+body:
+  - type: dropdown
+    id: category
+    attributes:
+      label: Feedback type
+      options:
+        - Problem report
+        - Improvement idea
+        - General feedback
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Feedback
+      description: Describe what happened or what you would like to see.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Supporting details
+      description: Share steps to reproduce, expected behavior, or a relevant link if helpful.
